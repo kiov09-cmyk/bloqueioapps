@@ -110,7 +110,7 @@ public class BlockerService extends AccessibilityService {
             zerarLiberacoes();
             Intent home = new Intent(Intent.ACTION_MAIN);
             home.addCategory(Intent.CATEGORY_HOME);
-            home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(home);
         } catch (Exception e) {
             Log.e(TAG, "erro no onTaskRemoved: " + e.getMessage(), e);
@@ -124,7 +124,7 @@ public class BlockerService extends AccessibilityService {
         for (String pkg : blocked) {
             ed.putLong("unlock_" + pkg, 0L);
         }
-        ed.apply();
+        ed.commit();
     }
 
     @Override
@@ -152,6 +152,17 @@ public class BlockerService extends AccessibilityService {
             if (agora > until) {
                 boolean ok = performGlobalAction(GLOBAL_ACTION_HOME);
                 Log.d(TAG, "performGlobalAction HOME retornou=" + ok);
+                if (!ok) {
+                    try {
+                        Intent homeIntent = new Intent(Intent.ACTION_MAIN);
+                        homeIntent.addCategory(Intent.CATEGORY_HOME);
+                        homeIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        startActivity(homeIntent);
+                        Log.d(TAG, "fallback startActivity CATEGORY_HOME disparado");
+                    } catch (Exception e) {
+                        Log.e(TAG, "falha no fallback CATEGORY_HOME: " + e.getMessage(), e);
+                    }
+                }
             }
         }
     }

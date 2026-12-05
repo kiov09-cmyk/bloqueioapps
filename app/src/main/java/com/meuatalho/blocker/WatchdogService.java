@@ -71,8 +71,29 @@ public class WatchdogService extends Service {
         try {
             boolean ativo = servicoDeAcessibilidadeAtivo();
             if (!ativo) {
-                Log.d(TAG, "BlockerService nao esta ativo, zerando liberacoes e indo para Home");
+                Log.d(TAG, "BlockerService nao esta ativo, tentando reativar e indo para Home");
+                AccessibilityHelper.ativar(this);
                 zerarLiberacoes();
+                irParaHome();
+            }
+
+            SharedPreferences prefs = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE | MODE_MULTI_PROCESS);
+            Set<String> blocked = prefs.getStringSet("blocked_apps", new HashSet<>());
+            long agora = System.currentTimeMillis();
+            boolean expirouAlgum = false;
+            SharedPreferences.Editor ed = prefs.edit();
+
+            for (String pkg : blocked) {
+                long until = prefs.getLong("unlock_" + pkg, 0L);
+                if (until > 0L && agora > until) {
+                    ed.putLong("unlock_" + pkg, 0L);
+                    expirouAlgum = true;
+                    Log.d(TAG, "Watchdog detectou expiracao em " + pkg + ", zerando e indo para Home");
+                }
+            }
+
+            if (expirouAlgum) {
+                ed.commit();
                 irParaHome();
             }
         } catch (Exception e) {
@@ -101,14 +122,18 @@ public class WatchdogService extends Service {
         for (String pkg : blocked) {
             ed.putLong("unlock_" + pkg, 0L);
         }
-        ed.apply();
+        ed.commit();
     }
 
     private void irParaHome() {
-        Intent home = new Intent(Intent.ACTION_MAIN);
-        home.addCategory(Intent.CATEGORY_HOME);
-        home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        startActivity(home);
+        try {
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            home.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(home);
+        } catch (Exception e) {
+            Log.e(TAG, "erro ao ir para Home: " + e.getMessage(), e);
+        }
     }
 
     private void criarCanal() {
