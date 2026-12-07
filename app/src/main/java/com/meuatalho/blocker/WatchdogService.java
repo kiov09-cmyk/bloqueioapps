@@ -39,6 +39,8 @@ public class WatchdogService extends Service {
         super.onCreate();
         criarCanal();
         startForeground(9001, montarNotificacao());
+        
+        recuperarEstadoAoIniciar();
         handler.removeCallbacks(checagem);
         handler.post(checagem);
     }
@@ -153,4 +155,47 @@ public class WatchdogService extends Service {
                 .setOngoing(true)
                 .build();
     }
+
+    private void recuperarEstadoAoIniciar() {
+        try {
+            SharedPreferences prefs = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE | MODE_MULTI_PROCESS);
+            boolean houvePendencia = false;
+            for (String k : prefs.getAll().keySet()) {
+                if (k != null && (k.contains("tempo") || k.contains("timer") || k.contains("liber") || k.contains("expir") || k.contains("fim") || k.contains("ate"))) {
+                    Object v = prefs.getAll().get(k);
+                    if ((v instanceof Long && ((Long) v) > 0L) || (v instanceof Integer && ((Integer) v) > 0)) {
+                        houvePendencia = true;
+                        break;
+                    }
+                }
+            }
+            zerarLiberacoes();
+            SharedPreferences.Editor ed = prefs.edit();
+            boolean alterou = false;
+            for (String k : prefs.getAll().keySet()) {
+                if (k != null && (k.contains("tempo") || k.contains("timer") || k.contains("liber") || k.contains("expir") || k.contains("fim") || k.contains("ate"))) {
+                    Object v = prefs.getAll().get(k);
+                    if (v instanceof Long && ((Long) v) > 0L) {
+                        ed.putLong(k, 0L);
+                        alterou = true;
+                    } else if (v instanceof Integer && ((Integer) v) > 0) {
+                        ed.putInt(k, 0);
+                        alterou = true;
+                    }
+                }
+            }
+            if (alterou) {
+                ed.commit();
+                houvePendencia = true;
+            }
+            boolean acessAtiva = servicoDeAcessibilidadeAtivo();
+            if (houvePendencia || !acessAtiva) {
+                Log.d(TAG, "recuperarEstadoAoIniciar: pendencia=" + houvePendencia + " acessAtiva=" + acessAtiva + " -> timers zerados e Home acionada");
+                irParaHome();
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "erro em recuperarEstadoAoIniciar: " + e.getMessage(), e);
+        }
+    }
+
 }
