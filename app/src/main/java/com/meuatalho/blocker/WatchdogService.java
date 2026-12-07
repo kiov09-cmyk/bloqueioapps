@@ -5,6 +5,8 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.app.usage.UsageEvents;
+import android.app.usage.UsageStatsManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -39,7 +41,7 @@ public class WatchdogService extends Service {
         super.onCreate();
         criarCanal();
         startForeground(9001, montarNotificacao());
-        
+
         recuperarEstadoAoIniciar();
         handler.removeCallbacks(checagem);
         handler.post(checagem);
@@ -127,6 +129,35 @@ public class WatchdogService extends Service {
         ed.commit();
     }
 
+    private String obterPacoteEmPrimeiroPlano() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                UsageStatsManager usm = (UsageStatsManager) getSystemService(Context.USAGE_STATS_SERVICE);
+                if (usm != null) {
+                    long fim = System.currentTimeMillis();
+                    long inicio = fim - 600_000L;
+                    UsageEvents events = usm.queryEvents(inicio, fim);
+                    UsageEvents.Event ev = new UsageEvents.Event();
+                    String ultimoPkg = null;
+                    while (events.hasNextEvent()) {
+                        events.getNextEvent(ev);
+                        int type = ev.getEventType();
+                        boolean foreground = (type == UsageEvents.Event.MOVE_TO_FOREGROUND)
+                                || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                                && type == UsageEvents.Event.ACTIVITY_RESUMED);
+                        if (foreground && ev.getPackageName() != null) {
+                            ultimoPkg = ev.getPackageName();
+                        }
+                    }
+                    return ultimoPkg;
+                }
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "erro ao consultar UsageStatsManager: " + e.getMessage(), e);
+        }
+        return null;
+    }
+
     private void irParaHome() {
         try {
             Intent home = new Intent(Intent.ACTION_MAIN);
@@ -156,12 +187,23 @@ public class WatchdogService extends Service {
                 .build();
     }
 
+    private boolean chaveRelacionadaATimer(String key) {
+        if (key == null) return false;
+        return key.startsWith("unlock_")
+                || key.contains("tempo")
+                || key.contains("timer")
+                || key.contains("liber")
+                || key.contains("expir")
+                || key.contains("fim")
+                || key.contains("ate");
+    }
+
     private void recuperarEstadoAoIniciar() {
         try {
             SharedPreferences prefs = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE | MODE_MULTI_PROCESS);
             boolean houvePendencia = false;
             for (String k : prefs.getAll().keySet()) {
-                if (k != null && (k.contains("tempo") || k.contains("timer") || k.contains("liber") || k.contains("expir") || k.contains("fim") || k.contains("ate"))) {
+                if (chaveRelacionadaATimer(k)) {
                     Object v = prefs.getAll().get(k);
                     if ((v instanceof Long && ((Long) v) > 0L) || (v instanceof Integer && ((Integer) v) > 0)) {
                         houvePendencia = true;
@@ -169,11 +211,13 @@ public class WatchdogService extends Service {
                     }
                 }
             }
+
             zerarLiberacoes();
+
             SharedPreferences.Editor ed = prefs.edit();
             boolean alterou = false;
             for (String k : prefs.getAll().keySet()) {
-                if (k != null && (k.contains("tempo") || k.contains("timer") || k.contains("liber") || k.contains("expir") || k.contains("fim") || k.contains("ate"))) {
+                if (chaveRelacionadaATimer(k)) {
                     Object v = prefs.getAll().get(k);
                     if (v instanceof Long && ((Long) v) > 0L) {
                         ed.putLong(k, 0L);
@@ -188,14 +232,25 @@ public class WatchdogService extends Service {
                 ed.commit();
                 houvePendencia = true;
             }
+
+            String fgPkg = obterPacoteEmPrimeiroPlano();
+            Set<String> blocked = prefs.getStringSet("blocked_apps", new HashSet<>());
+            boolean fgBloqueadoSemTimer = fgPkg != null
+                    && !fgPkg.equals(getPackageName())
+                    && blocked.contains(fgPkg)
+                    && prefs.getLong("unlock_" + fgPkg, 0L) <= 0L;
+
             boolean acessAtiva = servicoDeAcessibilidadeAtivo();
-            if (houvePendencia || !acessAtiva) {
-                Log.d(TAG, "recuperarEstadoAoIniciar: pendencia=" + houvePendencia + " acessAtiva=" + acessAtiva + " -> timers zerados e Home acionada");
+            Log.d(TAG, "recuperarEstadoAoIniciar: pendencia=" + houvePendencia
+                    + " fgPkg=" + fgPkg
+                    + " fgBloqueadoSemTimer=" + fgBloqueadoSemTimer
+                    + " acessAtiva=" + acessAtiva);
+
+            if (houvePendencia || fgBloqueadoSemTimer || !acessAtiva) {
                 irParaHome();
             }
         } catch (Exception e) {
             Log.e(TAG, "erro em recuperarEstadoAoIniciar: " + e.getMessage(), e);
         }
     }
-
 }
