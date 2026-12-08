@@ -180,7 +180,7 @@ public class BlockerService extends AccessibilityService {
             Long ultimoVisto = ultimoUnlockVisto.get(pkg);
             if (ultimoVisto == null || !ultimoVisto.equals(until)) {
                 ultimoUnlockVisto.put(pkg, until);
-                int totalMin = prefs.getInt("minutes_" + pkg, 10);
+                int totalMin = Math.max(1, (int) Math.ceil((until - agora) / 60000.0));
                 Set<Integer> jaPassados = new HashSet<>();
                 for (int m : ConfigHelper.getMarcos(this)) if (m >= totalMin) jaPassados.add(m);
                 marcosAvisados.put(pkg, jaPassados);

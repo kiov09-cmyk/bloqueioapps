@@ -301,7 +301,7 @@ public class AppListActivity extends Activity {
 
     private void liberarEAbrir(String pkg, String label, int min, TextView status) {
         long ate = System.currentTimeMillis() + min * 60000L;
-        prefs.edit().putLong("unlock_" + pkg, ate).apply();
+        prefs.edit().putLong("unlock_" + pkg, ate).commit();
         if (status != null) atualizarStatus(status, pkg);
         BackupHelper.backupNow(this);
         Toast.makeText(this, label + " liberado por " + min + " min", Toast.LENGTH_SHORT).show();
